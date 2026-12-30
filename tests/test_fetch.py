@@ -53,7 +53,7 @@ class TestFetchStringIds:
             mock_post.return_value = mock_response
 
             genes = ["BRCA1", "TP53"]  # BRCA1 exists, TP53 is new
-            result = fetch_string_ids(genes, species_id=9606, file_name=temp_file)
+            result = fetch_string_ids(genes, version="12.0", species_id=9606, file_name=temp_file)
 
             assert len(result) == 2
             assert "BRCA1" in result["gene_name"].values
@@ -173,3 +173,123 @@ class TestFetchEnrichment:
             import os
             if os.path.exists(img_file):
                 os.unlink(img_file)
+
+    @pytest.mark.parametrize("status_code,body", [
+        (404, "Error\tErrorMessage\nnot found\t<p>Sorry, STRING did not find a protein</p>\n"),
+        (503, "Service Unavailable"),
+    ])
+    @patch('ppi_net_builder.src.fetch.requests.post')
+    def test_fetch_enrichment_failed_request(self, mock_post, status_code, body, capsys):
+        """Test that an error response is not returned as enrichment results."""
+        mock_post.return_value = Mock(ok=False, status_code=status_code, text=body)
+
+        result = fetch_enrichment(["zz"])
+
+        assert result.empty
+        assert f"Status Code: {status_code}" in capsys.readouterr().out
+
+    @patch('ppi_net_builder.src.fetch.requests.post')
+    def test_fetch_enrichment_figure_failed_request_writes_no_file(self, mock_post, tmp_path):
+        """Test that an error body is not saved as an image."""
+        mock_post.return_value = Mock(ok=False, status_code=503, content=b"Service Unavailable")
+        img_file = tmp_path / "plot.png"
+
+        fetch_enrichment_figure(["TP53"], img_file_name=str(img_file))
+
+        assert not img_file.exists()
+
+
+def _string_ids_response(url, data):
+    """Answer get_string_ids like STRING does: one row per known gene, none for 'unknown'."""
+    rows = [f"{gene}\t0\t{data['species']}.{gene}\t{data['species']}\tsp\t{gene}\tann\n"
+            for gene in data["identifiers"].split("\r") if gene != "unknown"]
+    return Mock(ok=True, status_code=200, text="".join(rows))
+
+
+class TestFetchStringIdsBatches:
+    """Test cases for batching and failed batches in fetch_string_ids."""
+
+    @patch('ppi_net_builder.src.fetch.requests.post')
+    def test_failed_batch_warns_with_number_of_genes(self, mock_post):
+        """Test that genes lost to a failed request are reported."""
+        def fail_first(url, data):
+            if mock_post.call_count == 1:
+                return Mock(ok=False, status_code=503)
+            return _string_ids_response(url, data)
+        mock_post.side_effect = fail_first
+
+        with pytest.warns(UserWarning, match="100 genes.*503"):
+            result = fetch_string_ids([f"g{i}" for i in range(150)])
+
+        assert len(result) == 50
+
+    @patch('ppi_net_builder.src.fetch.requests.post', side_effect=_string_ids_response)
+    def test_no_empty_request_for_exact_multiple_of_batch_size(self, mock_post):
+        """Test that a full last batch is not followed by an empty request."""
+        result = fetch_string_ids(["a", "b", "c", "d"], batch_size=2)
+
+        assert mock_post.call_count == 2
+        assert len(result) == 4
+
+    @patch('ppi_net_builder.src.fetch.requests.post', side_effect=_string_ids_response)
+    def test_no_gene_recognised_returns_empty_table(self, mock_post):
+        """Test that STRING's empty 200 response is handled."""
+        result = fetch_string_ids(["unknown"])
+
+        assert result.empty
+        assert {"gene_name", "STRING_ID"} <= set(result.columns)
+
+
+@patch('ppi_net_builder.src.fetch.requests.post', side_effect=_string_ids_response)
+class TestAnnotationCache:
+    """Test cases for reusing the annotation file."""
+
+    def test_same_species_and_version_is_reused(self, mock_post, tmp_path):
+        """Test that a second identical call sends no request."""
+        path = str(tmp_path / "annot.csv")
+        # STRING answers species 562 with taxon 511145, so match on what was asked for
+        mock_post.side_effect = lambda url, data: Mock(
+            ok=True, text="recA\t0\t511145.b2699\t511145\tEscherichia coli K12\trecA\tann\n")
+        fetch_string_ids(["recA"], species_id=562, file_name=path)
+        result = fetch_string_ids(["recA"], species_id=562, file_name=path)
+
+        assert mock_post.call_count == 1
+        assert result["STRING_ID"].tolist() == ["511145.b2699"]
+
+    @pytest.mark.parametrize("second", [
+        {"species_id": 10090, "version": "12.0"},
+        {"species_id": 9606, "version": "12.5"},
+    ])
+    def test_other_species_or_version_is_not_reused(self, mock_post, second, tmp_path):
+        """Test that IDs cached for one species/version are not returned for another."""
+        path = str(tmp_path / "annot.csv")
+        fetch_string_ids(["TP53"], species_id=9606, version="12.0", file_name=path)
+        result = fetch_string_ids(["TP53"], file_name=path, **second)
+        assert mock_post.call_count == 2
+        assert result["STRING_ID"].tolist() == [f"{second['species_id']}.TP53"]
+
+        # The first species/version must still be in the file
+        first = fetch_string_ids(["TP53"], species_id=9606, version="12.0", file_name=path)
+        assert mock_post.call_count == 2
+        assert first["STRING_ID"].tolist() == ["9606.TP53"]
+
+    def test_file_from_older_release(self, mock_post, tmp_path):
+        """Test that files without the species/version columns work for the species they hold."""
+        path = tmp_path / "annot.csv"
+        path.write_text(",gene_name,STRING_ID,species,species_name,preferred_name,annotation\n"
+                        "0,TP53,9606.ENSP1,9606,Homo sapiens,TP53,ann\n")
+
+        human = fetch_string_ids(["TP53"], version="12.0", species_id=9606, file_name=str(path))
+        assert mock_post.call_count == 0
+        assert human["STRING_ID"].tolist() == ["9606.ENSP1"]
+
+        mouse = fetch_string_ids(["TP53"], version="12.0", species_id=10090, file_name=str(path))
+        assert mouse["STRING_ID"].tolist() == ["10090.TP53"]
+
+    def test_second_run_with_unrecognised_gene(self, mock_post, tmp_path):
+        """Test that a gene STRING doesn't know doesn't break reuse of the file."""
+        path = str(tmp_path / "annot.csv")
+        fetch_string_ids(["TP53", "unknown"], file_name=path)
+        result = fetch_string_ids(["TP53", "unknown"], file_name=path)
+
+        assert result["gene_name"].tolist() == ["TP53"]

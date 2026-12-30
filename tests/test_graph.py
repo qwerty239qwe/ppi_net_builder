@@ -1,8 +1,10 @@
+import inspect
 import pytest
 import pandas as pd
 from unittest.mock import Mock, patch, MagicMock
 from ppi_net_builder.src.graph import NetworkBuilder, require_attribute
 from ppi_net_builder.src.data import DataManager
+from ppi_net_builder.src import fetch
 
 
 class TestRequireAttribute:
@@ -325,3 +327,73 @@ def test_network_builder_get_interaction_table_calls_fetch(monkeypatch, mock_str
     result = nb.get_interaction_table(required_score=700)
 
     assert len(result) == 3  # From mock_interaction_data_full
+
+
+@pytest.fixture
+def two_triangles(monkeypatch, mock_string_ids_data):
+    """NetworkBuilder with a real network: two triangles joined by one edge."""
+    monkeypatch.setattr(
+        'ppi_net_builder.src.data.fetch_string_ids',
+        lambda *args, **kwargs: mock_string_ids_data
+    )
+    monkeypatch.setattr(
+        'ppi_net_builder.src.graph.fetch_stringdb',
+        lambda *args, **kwargs: pd.DataFrame({'stringId_A': list("AABDDEC"), 'stringId_B': list("BCCEFFD")})
+    )
+    nb = NetworkBuilder(["Gene1", "Gene2", "Gene3"])
+    nb.construct_network()
+    return nb
+
+
+@pytest.mark.parametrize("method", ["fastgreedy", "walktrap", "edge_betweenness", "multilevel", "infomap"])
+def test_extract_subnets_with_real_graph(two_triangles, method):
+    """Test that both dendrogram and clustering based methods work."""
+    two_triangles.extract_subnets(method=method)
+
+    members = sorted(sorted(net.vs["gene_name"]) for net in two_triangles.subnetworks.values())
+    assert members == [["A", "B", "C"], ["D", "E", "F"]]
+
+
+@pytest.mark.parametrize("kwargs,expected_genes", [
+    ({}, ["A", "B", "C"]),
+    ({"use_main_network": False, "subnetwork_id": 0}, ["D", "E"]),
+])
+def test_save_interaction_image(two_triangles, monkeypatch, kwargs, expected_genes):
+    """Test that exactly one image is requested, for the chosen network."""
+    two_triangles.subnetworks = {0: two_triangles.network.induced_subgraph([3, 4])}
+    requested = []
+    monkeypatch.setattr(
+        'ppi_net_builder.src.graph.fetch_stringdb',
+        lambda genes, **kw: requested.append(genes)
+    )
+
+    two_triangles.save_interaction_image("net.png", **kwargs)
+
+    assert requested == [expected_genes]
+
+
+def test_no_extra_proteins_are_added_by_default(monkeypatch, mock_string_ids_data):
+    """Test that the network only holds the user's genes unless more are asked for."""
+    sent = []
+    monkeypatch.setattr(
+        'ppi_net_builder.src.data.fetch_string_ids',
+        lambda *args, **kwargs: mock_string_ids_data
+    )
+    monkeypatch.setattr(
+        'ppi_net_builder.src.graph.fetch_stringdb',
+        lambda *args, **kwargs: sent.append(kwargs["add_color_nodes"])
+    )
+
+    NetworkBuilder(["Gene1"])
+    NetworkBuilder(["Gene1"], add_color_nodes=5)
+
+    assert sent == [0, 5]
+
+
+@pytest.mark.parametrize("func", [
+    NetworkBuilder, DataManager, fetch.fetch_string_ids, fetch.fetch_stringdb,
+    fetch.fetch_enrichment, fetch.fetch_enrichment_figure,
+])
+def test_default_string_version_is_the_same_everywhere(func):
+    """Test that IDs and results come from one STRING version by default."""
+    assert inspect.signature(func).parameters["version"].default == "12.5"

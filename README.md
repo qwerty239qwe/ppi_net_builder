@@ -34,13 +34,12 @@ annot_file_name = "./annotation.csv"
 
 # Initialize the NetworkBuilder
 nb = NetworkBuilder(genes,
-                    annot_file_name=annot_file_name,
-                    add_color_nodes=10)
+                    annot_file_name=annot_file_name)
 
 # Construct a PPI network and find high-modality subnetworks
 nb.construct_network()
 nb.extract_subnets()
-print(nb.subnets)
+print(nb.subnetworks)
 
 # Perform enrichment analysis on the main network or subnetworks
 enrich_df = nb.get_enrichment_table()
