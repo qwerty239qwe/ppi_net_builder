@@ -1,7 +1,7 @@
 
 # PPI-net-builder
 ![PyPI version](https://img.shields.io/pypi/v/ppi-net-builder)
-![Python version](https://img.shields.io/badge/python-3.9%2B-blue)
+![Python version](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/pypi/l/ppi-net-builder)
 [![codecov](https://codecov.io/github/qwerty239qwe/ppi_net_builder/graph/badge.svg?token=1KG24F4GYU)](https://codecov.io/github/qwerty239qwe/ppi_net_builder)
 
@@ -50,7 +50,7 @@ nb.save_enrichment_plot(img_file_name="enrichment.png")
 ```
 
 ## Requirements
-- Python 3.9 or higher
+- Python 3.10 or higher
 - Dependencies are automatically installed with the package.
 
 ## Contributing
