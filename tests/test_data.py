@@ -1,5 +1,6 @@
 import pytest
 import pandas as pd
+from unittest.mock import Mock, patch
 from ppi_net_builder.src.data import Species, DataManager, common_species
 
 
@@ -11,7 +12,7 @@ class TestSpecies:
         assert Species.human.value == 9606
         assert Species.mouse.value == 10090
         assert Species.rat.value == 10116
-        assert Species.yeast.value == 559292
+        assert Species.yeast.value == 4932  # STRING rejects strain-level 559292
         assert Species.fruit_fly.value == 7227
         assert Species.zebrafish.value == 7955
         assert Species.chicken.value == 9031
@@ -44,7 +45,7 @@ class TestDataManager:
         assert dm.genes == genes
         assert dm.df is None
         assert dm.species == 9606  # human NCBI ID
-        assert dm.version == "12.0"
+        assert dm.version == "12.5"
         assert dm._name_col == "gene_name"
 
     def test_init_with_dataframe(self):
@@ -88,7 +89,7 @@ class TestDataManager:
         ("human", 9606),
         ("mouse", 10090),
         ("rat", 10116),
-        ("yeast", 559292),
+        ("yeast", 4932),
         ("fruit_fly", 7227),
         ("zebrafish", 7955),
         ("chicken", 9031),
@@ -136,3 +137,14 @@ class TestDataManager:
 
         expected_ids = ["9606.ENSP00000269305", "9606.ENSP00000471181"]
         assert dm.string_ids == expected_ids
+
+    @patch('ppi_net_builder.src.fetch.requests.post')
+    def test_species_is_used_for_gene_lookup(self, mock_post):
+        """Test that genes are looked up in the requested species, not always human."""
+        mock_post.return_value = Mock(
+            ok=True, text="Trp53\t0\t10090.ENSMUSP1\t10090\tMus musculus\tTrp53\tann\n")
+
+        dm = DataManager(genes=["Trp53"], species="mouse")
+
+        assert mock_post.call_args.kwargs["data"]["species"] == 10090
+        assert dm.string_ids == ["10090.ENSMUSP1"]

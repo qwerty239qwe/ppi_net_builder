@@ -44,8 +44,8 @@ class NetworkBuilder:
                  gene_col: str = "gene_name",
                  annot_file_name: t.Optional[str] = None,
                  species: str = "human",
-                 version: str = "12.0",
-                 add_color_nodes: int = 10,
+                 version: str = "12.5",
+                 add_color_nodes: int = 0,
                  **kwargs) -> None:
         """Initialize the NetworkBuilder with gene data and configuration.
 
@@ -57,9 +57,10 @@ class NetworkBuilder:
             annot_file_name: Optional path to a local annotation file. If None,
                 annotations will be fetched from STRING database.
             species: Species name or NCBI taxonomy ID. Defaults to "human".
-            version: STRING database version to use. Defaults to "12.0".
-            add_color_nodes: Number of additional nodes to add for coloring in
-                network visualization. Defaults to 10.
+            version: STRING database version to use. Defaults to "12.5".
+            add_color_nodes: Number of extra proteins STRING adds to the network, picked
+                by their interactions with the input genes. They are also included in the
+                subnetworks and the enrichment analysis. Defaults to 0.
             **kwargs: Additional keyword arguments passed to STRING API calls.
 
         Raises:
@@ -96,14 +97,10 @@ class NetworkBuilder:
                 or if the specified subnetwork doesn't exist.
         """
         if use_main_network:
-            _ = fetch_stringdb(genes=self.data.string_ids,
-                               method="network",
-                               output="image",
-                               img_file_name=img_file_name,
-                               version=self.data.version,
-                               species_id=self.data.species,
-                               **kwargs)
-        fetch_stringdb(genes=self.subnetworks[subnetwork_id].get_vertex_dataframe()["gene_name"].to_list(),
+            genes_to_use = self.data.string_ids
+        else:
+            genes_to_use = self.subnetworks[subnetwork_id].get_vertex_dataframe()["gene_name"].to_list()
+        fetch_stringdb(genes=genes_to_use,
                        method="network",
                        output="image",
                        img_file_name=img_file_name,
@@ -176,7 +173,7 @@ class NetworkBuilder:
             Requires that construct_network() has been called first.
         """
         vdg = getattr(self.network, f"community_{method}")(**kwargs)
-        vclusters = vdg.as_clustering() if method == 'fastgreedy' else vdg
+        vclusters = vdg.as_clustering() if hasattr(vdg, "as_clustering") else vdg
         subnetworks = list(reversed(sorted(vclusters.subgraphs(), key=lambda x: x.vcount())))
         self.subnetworks = {i: net for i, net in enumerate(subnetworks)}
     

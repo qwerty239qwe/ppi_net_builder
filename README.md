@@ -1,7 +1,7 @@
 
 # PPI-net-builder
 ![PyPI version](https://img.shields.io/pypi/v/ppi-net-builder)
-![Python version](https://img.shields.io/badge/python-3.9%2B-blue)
+![Python version](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/pypi/l/ppi-net-builder)
 [![codecov](https://codecov.io/github/qwerty239qwe/ppi_net_builder/graph/badge.svg?token=1KG24F4GYU)](https://codecov.io/github/qwerty239qwe/ppi_net_builder)
 
@@ -34,13 +34,12 @@ annot_file_name = "./annotation.csv"
 
 # Initialize the NetworkBuilder
 nb = NetworkBuilder(genes,
-                    annot_file_name=annot_file_name,
-                    add_color_nodes=10)
+                    annot_file_name=annot_file_name)
 
 # Construct a PPI network and find high-modality subnetworks
 nb.construct_network()
 nb.extract_subnets()
-print(nb.subnets)
+print(nb.subnetworks)
 
 # Perform enrichment analysis on the main network or subnetworks
 enrich_df = nb.get_enrichment_table()
@@ -51,7 +50,7 @@ nb.save_enrichment_plot(img_file_name="enrichment.png")
 ```
 
 ## Requirements
-- Python 3.9 or higher
+- Python 3.10 or higher
 - Dependencies are automatically installed with the package.
 
 ## Contributing

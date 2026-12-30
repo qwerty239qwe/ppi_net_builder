@@ -7,7 +7,7 @@ class Species(Enum):
     human = 9606
     mouse = 10090
     rat = 10116
-    yeast = 559292
+    yeast = 4932
     fruit_fly = 7227
     zebrafish = 7955
     chicken = 9031
@@ -24,7 +24,7 @@ class DataManager:
                  genes=None,
                  name_col="gene_name",
                  annot_file_name=None,
-                 version="12.0",
+                 version="12.5",
                  species: t.Union[t.Literal["human", "mouse", "rat", "yeast", "fruit_fly", "zebrafish", "chicken", "arabidopsis", "e_coli"], 
                                   int, 
                                   Species]=Species.human):
@@ -42,7 +42,8 @@ class DataManager:
                                               name_col=self._name_col,
                                               genes=genes,
                                               annot_file_name=self.annot_file_name,
-                                              version=self.version)
+                                              version=self.version,
+                                              species_id=self.species)
     
     @property
     def string_ids(self):
@@ -60,10 +61,11 @@ class DataManager:
             return int(getattr(Species, species).value)
 
     @staticmethod
-    def translate_genes(df, name_col, genes, annot_file_name, version):
+    def translate_genes(df, name_col, genes, annot_file_name, version, species_id=9606):
         genes = list(set(df[name_col].to_list())) if genes is None else genes
         annot_df = fetch_string_ids(genes, 
                                     version=version, 
+                                    species_id=species_id,
                                     file_name=annot_file_name)
         g_map = {g: None for g in genes}
         g_map.update(dict(zip(annot_df["gene_name"], annot_df["STRING_ID"])))
